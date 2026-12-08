@@ -15,15 +15,13 @@ services:
       - DATA_ROOT=/app/samples
     restart: unless-stopped
 
-  p8-streamlit:
+  p8-web:
     build:
       context: .
-      dockerfile: app/Dockerfile
-    container_name: p8-streamlit
+      dockerfile: web/Dockerfile
+    container_name: p8-web
     ports:
-      - "127.0.0.1:8502:8501"
-    environment:
-      - API_URL=http://p8-api:8000
+      - "127.0.0.1:8502:80"
     depends_on:
       - p8-api
     restart: unless-stopped

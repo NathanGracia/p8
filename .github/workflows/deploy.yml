@@ -20,5 +20,5 @@ jobs:
             set -e
             cd /opt/p8
             git pull origin master
-            docker compose up -d --build
+            docker compose up -d --build --remove-orphans
             docker image prune -f

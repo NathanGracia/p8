@@ -34,7 +34,7 @@ Objectif fixé : > 60 % mIoU ✅
 
 | Service | URL |
 |---------|-----|
-| Application web (Streamlit) | https://p8.nathangracia.com |
+| Application web (page statique, nginx) | https://p8.nathangracia.com |
 | API de prédiction (FastAPI) | https://p8-api.nathangracia.com |
 | Documentation API (Swagger) | https://p8-api.nathangracia.com/docs |
 
@@ -50,7 +50,12 @@ p8/
 │   ├── Dockerfile
 │   └── requirements.txt
 │
-├── app/                  # Application web
+├── web/                  # Application web en ligne (HTML/JS, nginx)
+│   ├── index.html
+│   ├── nginx.conf.template
+│   └── Dockerfile
+│
+├── app/                  # Ancienne interface Streamlit (non déployée)
 │   ├── streamlit_app.py  # Interface de démonstration
 │   ├── Dockerfile
 │   └── requirements.txt
@@ -99,9 +104,9 @@ p8/
 docker compose up -d
 ```
 
-- App : http://localhost:8501
-- API : http://localhost:8000
-- Docs : http://localhost:8000/docs
+- App : http://localhost:8502
+- API : http://localhost:8010
+- Docs : http://localhost:8010/docs
 
 ### Sans Docker
 
