@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segmentation urbaine · Nathan Gracia</title>
+<meta name="description" content="Segmentation sémantique de scènes de rue pour véhicule autonome (Cityscapes, U-Net).">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%234682b4'/><path d='M0 11h16v2a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z' fill='%23804080'/></svg>">
+<style>
+:root{--bg:#0b0d10;--panel:#12151a;--line:#232830;--text:#e9ecf1;--muted:#8b93a1;--accent:#7cc4ff}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1320px;margin:0 auto;padding:32px 20px 48px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:24px}
+h1{font-size:clamp(24px,3.4vw,38px);letter-spacing:-.025em;line-height:1.15;font-weight:650}
+header p{color:var(--muted);max-width:62ch;margin-top:8px}
+nav{display:flex;gap:18px}
+a{color:var(--muted);text-decoration:none}a:hover{color:var(--text)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+@media(max-width:940px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.viewer{position:relative;aspect-ratio:2/1;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line);touch-action:pan-y;cursor:ew-resize;user-select:none}
+.viewer img,.viewer canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.viewer canvas{clip-path:inset(0 0 0 var(--cut,50%))}
+.handle{position:absolute;top:0;bottom:0;left:var(--cut,50%);width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+.handle::after{content:"‹ ›";position:absolute;top:50%;left:50%;translate:-50% -50%;background:#fff;color:#000;border-radius:99px;padding:4px 10px;white-space:nowrap;font-weight:700}
+.tag{position:absolute;top:10px;background:#000a;border-radius:6px;padding:3px 9px;font-size:12px;pointer-events:none}
+.status{position:absolute;bottom:10px;left:50%;translate:-50% 0;background:#000c;border-radius:99px;padding:5px 14px;font-size:13px;white-space:nowrap}
+.status:empty{display:none}
+.bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.seg button{padding:6px 14px;border-radius:7px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--line);color:var(--text)}
+label{display:flex;gap:10px;align-items:center;color:var(--muted)}
+input[type=range]{accent-color:var(--accent);width:150px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(128px,1fr);gap:8px;overflow-x:auto;padding:3px}
+.strip button{padding:0;border-radius:8px;overflow:hidden;position:relative;opacity:.5;aspect-ratio:2/1}
+.strip button:hover{opacity:.85}
+.strip button[aria-pressed=true]{opacity:1;outline:2px solid var(--accent)}
+.strip img{width:100%;height:100%;object-fit:cover;display:block}
+.strip span{position:absolute;left:6px;bottom:3px;font-size:11px;text-shadow:0 1px 3px #000;text-transform:capitalize}
+aside{padding:18px;align-self:start}
+.score{font-size:44px;font-weight:650;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted);font-size:13px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:600}
+.classes{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+.classes button{display:grid;grid-template-columns:12px 1fr auto;gap:2px 10px;align-items:center;width:100%;text-align:left;padding:6px 8px;border-radius:8px}
+.classes button:hover,.classes button[aria-pressed=true]{background:var(--line)}
+.dot{width:12px;height:12px;border-radius:3px;box-shadow:inset 0 0 0 1px #fff3}
+.pct{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.gauge{grid-column:2/4;height:3px;background:#ffffff12;border-radius:2px;overflow:hidden}
+.gauge i{display:block;height:100%;width:0;transition:width .35s}
+section{margin-top:40px}
+.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:12px}
+.runs div{padding:18px}
+.runs .best{border-color:var(--accent)}
+.runs b{display:block;font-size:30px;letter-spacing:-.02em}
+footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Ce que voit un véhicule autonome</h1>
+    <p>Un réseau U-Net classe chaque pixel d'une scène de rue en 8 catégories. Choisissez une image, puis faites glisser le curseur pour comparer.</p>
+  </div>
+  <nav><a href="https://github.com/NathanGracia/p8">Code</a><a href="https://p8-api.nathangracia.com/docs">API</a><a href="https://nathangracia.com">Nathan Gracia</a></nav>
+</header>
+
+<div class="grid">
+  <div style="min-width:0">
+    <div class="viewer" id="viewer">
+      <img id="photo" alt="Scène de rue vue depuis une voiture">
+      <canvas id="mask" width="1024" height="512" role="img" aria-label="Masque de segmentation"></canvas>
+      <div class="handle"></div>
+      <span class="tag" style="left:10px">Caméra</span>
+      <span class="tag" style="right:10px" id="tag">Prédiction</span>
+      <span class="status" id="status" aria-live="polite">Chargement…</span>
+    </div>
+    <div class="bar">
+      <div class="seg" id="modes">
+        <button data-mode="pred" aria-pressed="true">Prédiction</button>
+        <button data-mode="gt" aria-pressed="false">Annotation</button>
+        <button data-mode="diff" aria-pressed="false">Écarts</button>
+      </div>
+      <label>Opacité <input type="range" id="opacity" min="20" max="100" value="75"></label>
+      <label>Comparaison <input type="range" id="cut" min="0" max="100" value="50"></label>
+    </div>
+    <div class="strip" id="strip"></div>
+  </div>
+
+  <aside class="panel">
+    <h2>Sur cette image</h2>
+    <div class="score" id="score">–</div>
+    <p class="muted">des pixels annotés sont bien classés (hors « non classé »)</p>
+    <div class="classes">
+      <h2>Classes <span style="text-transform:none;letter-spacing:0;font-weight:400">· cliquez pour isoler</span></h2>
+      <div id="classes"></div>
+    </div>
+  </aside>
+</div>
+
+<section>
+  <h2>Trois entraînements · mIoU de validation (objectif : plus de 60 %)</h2>
+  <div class="runs">
+    <div class="panel"><b>70,1 %</b>U-Net Mini<p class="muted">Référence, sans augmentation</p></div>
+    <div class="panel"><b>72,4 %</b>U-Net + MobileNetV2<p class="muted">Transfer learning, sans augmentation</p></div>
+    <div class="panel best"><b>74,0 %</b>U-Net Mini<p class="muted">Augmentation et suréchantillonnage ×3 · modèle en ligne</p></div>
+  </div>
+</section>
+
+<footer>Projet OpenClassrooms « Ingénieur IA ». Images du jeu de données Cityscapes (usage académique, © Daimler AG, MPI Informatics, TU Darmstadt). Inférence en 256 × 128.</footer>
+</main>
+
+<script>
+// served : couleur renvoyée par l'API ; shown : palette Cityscapes affichée.
+const CLASSES = [
+  ["Non classé",    [0,0,0],      [0,0,0]],
+  ["Chaussée",      [128,64,128], [128,64,128]],
+  ["Construction",  [70,70,70],   [110,110,115]],
+  ["Mobilier",      [0,220,220],  [220,220,0]],
+  ["Végétation",    [35,142,107], [107,142,35]],
+  ["Ciel",          [180,130,70], [70,130,180]],
+  ["Personnes",     [60,20,220],  [220,20,60]],
+  ["Véhicules",     [142,0,0],    [30,60,200]],
+];
+const W = 256, H = 128;
+const $ = id => document.getElementById(id);
+const key = c => (c[0] << 16) | (c[1] << 8) | c[2];
+const ID = new Map(CLASSES.map((c, i) => [key(c[1]), i]));
+let mode = "pred", isolated = null, current = null, data = null;
+const cache = new Map();
+
+// Image de masque -> identifiant de classe par pixel.
+async function readMask(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  const bmp = await createImageBitmap(await r.blob(), {colorSpaceConversion: "none"});
+  const ctx = Object.assign(document.createElement("canvas"), {width: W, height: H}).getContext("2d", {willReadFrequently: true});
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bmp, 0, 0, W, H);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  return Uint8Array.from({length: W * H}, (_, i) => ID.get(key(px.subarray(i * 4, i * 4 + 3))) ?? 0);
+}
+
+const small = Object.assign(document.createElement("canvas"), {width: W, height: H});
+function draw() {
+  const ctx = $("mask").getContext("2d");
+  ctx.clearRect(0, 0, 1024, 512);
+  $("tag").textContent = {pred: "Prédiction", gt: "Annotation", diff: "Écarts"}[mode];
+  if (!data) return;
+  const img = new ImageData(W, H);
+  for (let i = 0; i < W * H; i++) {
+    const p = data.pred[i], g = data.gt[i];
+    let c, a = 255;
+    if (mode === "diff") {
+      const wrong = g && p !== g && (isolated === null || p === isolated || g === isolated);
+      c = wrong ? [255,70,90] : [0,0,0];
+      a = wrong ? 255 : 120;
+    } else {
+      const k = mode === "gt" ? g : p;
+      c = CLASSES[k][2];
+      if (isolated !== null && k !== isolated) { c = [0,0,0]; a = 150; }
+    }
+    img.data.set([c[0], c[1], c[2], a], i * 4);
+  }
+  small.getContext("2d").putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, 1024, 512);
+}
+
+function stats() {
+  let ok = 0, total = 0;
+  const count = new Array(8).fill(0);
+  if (data) data.pred.forEach((p, i) => {
+    count[p]++;
+    if (data.gt[i]) { total++; ok += p === data.gt[i]; }
+  });
+  $("score").textContent = total ? (100 * ok / total).toLocaleString("fr-FR", {maximumFractionDigits: 1, minimumFractionDigits: 1}) + " %" : "–";
+  [...$("classes").children].forEach((b, i) => {
+    const share = data ? 100 * count[i] / (W * H) : 0;
+    b.querySelector(".pct").textContent = data ? (share > 0 && share < 1 ? "< 1 %" : Math.round(share) + " %") : "";
+    b.querySelector(".gauge i").style.width = share + "%";
+  });
+}
+
+async function select(img, button) {
+  current = img.id;
+  data = null;
+  [...$("strip").children].forEach(b => b.setAttribute("aria-pressed", b === button));
+  $("photo").src = "photos/" + img.filename.replace(".png", ".jpg");
+  draw(); stats();
+  $("status").textContent = "Le modèle analyse l'image…";
+  try {
+    if (!cache.has(img.id)) {
+      const [pred, gt] = await Promise.all([readMask("api/predict/" + img.id), readMask("api/images/" + img.id + "/gt")]);
+      cache.set(img.id, {pred, gt});
+    }
+    if (current !== img.id) return;
+    data = cache.get(img.id);
+    $("status").textContent = "";
+    draw(); stats();
+  } catch {
+    if (current === img.id) $("status").textContent = "L'API ne répond pas. Recliquez sur l'image pour réessayer.";
+  }
+}
+
+CLASSES.forEach(([name, , c], i) => {
+  const b = document.createElement("button");
+  b.setAttribute("aria-pressed", false);
+  b.innerHTML = `<span class="dot" style="background:rgb(${c})"></span><span>${name}</span><span class="pct"></span><span class="gauge"><i style="background:rgb(${c})"></i></span>`;
+  b.onclick = () => {
+    isolated = isolated === i ? null : i;
+    [...$("classes").children].forEach((x, j) => x.setAttribute("aria-pressed", j === isolated));
+    draw();
+  };
+  $("classes").append(b);
+});
+
+$("modes").onclick = e => {
+  if (!e.target.dataset.mode) return;
+  mode = e.target.dataset.mode;
+  [...$("modes").children].forEach(b => b.setAttribute("aria-pressed", b === e.target));
+  draw();
+};
+
+const setCut = v => {
+  v = Math.max(0, Math.min(100, v));
+  $("viewer").style.setProperty("--cut", v + "%");
+  $("cut").value = v;
+};
+$("cut").oninput = e => setCut(+e.target.value);
+$("opacity").oninput = e => $("mask").style.opacity = e.target.value / 100;
+$("opacity").dispatchEvent(new Event("input"));
+const drag = e => {
+  const r = $("viewer").getBoundingClientRect();
+  setCut(100 * (e.clientX - r.left) / r.width);
+};
+$("viewer").onpointerdown = e => { $("viewer").setPointerCapture(e.pointerId); drag(e); };
+$("viewer").onpointermove = e => { if ($("viewer").hasPointerCapture(e.pointerId)) drag(e); };
+
+fetch("api/images").then(r => { if (!r.ok) throw 0; return r.json(); }).then(list => {
+  list.forEach(img => {
+    const b = document.createElement("button");
+    b.title = img.filename;
+    b.setAttribute("aria-label", `${img.city}, image ${img.id + 1}`);
+    b.innerHTML = `<img alt="" src="vignettes/${img.filename.replace(".png", ".jpg")}"><span>${img.city}</span>`;
+    b.onclick = () => select(img, b);
+    $("strip").append(b);
+  });
+  // ?image=N : lien direct vers une image
+  const n = +new URLSearchParams(location.search).get("image") || 0;
+  const i = list[n] ? n : 0;
+  select(list[i], $("strip").children[i]);
+}).catch(() => $("status").textContent = "L'API ne répond pas. Rechargez la page dans un instant.");
+</script>
+</body>
+</html>
